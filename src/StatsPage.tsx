@@ -1347,7 +1347,7 @@ export default function StatsPage() {
           <span style={{ fontFamily: "var(--font-data)", fontSize: "var(--web-small)", color: "var(--text-muted)" }}>
             {custom ? (snapBusy ? "fetching from ALT…" : snapAt ? `updated ${ago(snapAt)}` : "") : !histDone ? `loading ${loadedCerts}/${totalCerts}` : list === "personal" && !histPDone ? "loading your grades"
               : refreshing || bgJobs > 0 ? <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><span className="mew-pulse" aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--pink-700)" }} />updating prices…</span>
-              : freshness ? <>prices from {ago(freshness.newest)}{freshness.old > 0 && <> · <a href="#data-check" onClick={(e) => { e.preventDefault(); const d = document.getElementById("data-check") as HTMLDetailsElement | null; if (d) { d.open = true; d.scrollIntoView({ behavior: "smooth" }); } }} style={{ color: "var(--text-accent)" }}>{freshness.old} card{freshness.old === 1 ? "" : "s"} over 12h old</a></>}</> : ""}
+              : freshness ? <span title={`Last fetched ${ago(freshness.newest)}`}>prices up to date</span> : ""}
           </span>
           <style>{`@keyframes mewPulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } } .mew-pulse { animation: mewPulse 1.2s ease-in-out infinite; }`}</style>
         </div>
