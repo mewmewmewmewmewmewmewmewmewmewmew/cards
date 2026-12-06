@@ -1174,6 +1174,21 @@ export default function StatsPage() {
     if (!isFinite(lo)) return "";
     return ago(hi) === ago(lo) ? `from ${ago(lo)}` : `from ${ago(hi)} to ${ago(lo)}`;
   }, [hist, histP]);
+  // How fresh the prices on screen are (for the header): the newest fetch, and how many cards'
+  // data is over 12h old.
+  const freshness = useMemo(() => {
+    let hi = -Infinity, old = 0;
+    [hist, histP].forEach((m) => m.forEach((r: Any) => {
+      const t = r && r.cachedAt ? Date.parse(r.cachedAt) : NaN;
+      if (!isFinite(t)) return;
+      hi = Math.max(hi, t);
+      if (Date.now() - t > 12 * 3600e3) old++;
+    }));
+    return isFinite(hi) ? { newest: hi, old } : null;
+  }, [hist, histP]);
+  // Re-render each minute so "x min ago" stays true while the page is open.
+  const [, setTick] = useState(0);
+  useEffect(() => { const t = window.setInterval(() => setTick((n) => n + 1), 60000); return () => window.clearInterval(t); }, []);
 
   // The cards with the oldest data (for the Data check).
   const oldest = useMemo(() => {
@@ -1330,8 +1345,11 @@ export default function StatsPage() {
             ))}
           </div>}
           <span style={{ fontFamily: "var(--font-data)", fontSize: "var(--web-small)", color: "var(--text-muted)" }}>
-            {custom ? (snapBusy ? "fetching from ALT…" : snapAt ? `updated ${ago(snapAt)}` : "") : !histDone ? `loading ${loadedCerts}/${totalCerts}` : list === "personal" && !histPDone ? "loading your grades" : ""}
+            {custom ? (snapBusy ? "fetching from ALT…" : snapAt ? `updated ${ago(snapAt)}` : "") : !histDone ? `loading ${loadedCerts}/${totalCerts}` : list === "personal" && !histPDone ? "loading your grades"
+              : refreshing || bgJobs > 0 ? <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><span className="mew-pulse" aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--pink-700)" }} />updating prices…</span>
+              : freshness ? <>prices from {ago(freshness.newest)}{freshness.old > 0 && <> · <a href="#data-check" onClick={(e) => { e.preventDefault(); const d = document.getElementById("data-check") as HTMLDetailsElement | null; if (d) { d.open = true; d.scrollIntoView({ behavior: "smooth" }); } }} style={{ color: "var(--text-accent)" }}>{freshness.old} card{freshness.old === 1 ? "" : "s"} over 12h old</a></>}</> : ""}
           </span>
+          <style>{`@keyframes mewPulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } } .mew-pulse { animation: mewPulse 1.2s ease-in-out infinite; }`}</style>
         </div>
         {custom && snapMsg && <div role="status" style={{ ...faint, marginTop: 8, color: "var(--text-accent)" }}>{snapMsg}</div>}
 
@@ -1576,7 +1594,7 @@ export default function StatsPage() {
               const line: React.CSSProperties = { fontFamily: "var(--font-data)", fontSize: "var(--web-label)", lineHeight: 1.6, color: "var(--text-body)", overflowWrap: "anywhere" };
               const hint: React.CSSProperties = { ...line, color: "var(--text-accent)" };
               return (
-                <details key={String(empty)} open={empty} style={{ marginTop: 32, borderTop: "1px solid var(--line-hairline)", paddingTop: 14 }}>
+                <details id="data-check" key={String(empty)} open={empty} style={{ marginTop: 32, borderTop: "1px solid var(--line-hairline)", paddingTop: 14 }}>
                   <summary style={{ ...eyebrow, cursor: "pointer" }}>Data check</summary>
                   <div style={{ marginTop: 10, display: "grid", gap: 2 }}>
                     {custom ? <div style={line}>Saved data · {snapAt ? `fetched ${ago(snapAt)}` : "not fetched yet"} · {hist.size + histP.size} of {cards.length} certs · only Refresh fetches from ALT</div> : <div style={line}>
