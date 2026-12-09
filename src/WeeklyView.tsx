@@ -77,8 +77,8 @@ function valueAt(series: Pt[], date: string) {
 type Entry = { card: Any; cert: string; s: Pt[] };
 
 /** Movers, index and sales stats for the week start..end (inclusive). */
-// A sale only counts as a move against a previous sale from the last ~6 months; a card that sells
-// after a longer gap is a "comeback" (its % mostly reflects the time away, not this week).
+// A card that sells after more than ~6 months without a sale is also listed as a "comeback" (its %
+// mostly reflects the time away), as well as among the climbers / fallers.
 const COMEBACK_DAYS = 182;
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5);
 /** "4mo", "1y", "2y 3mo" */
@@ -111,7 +111,6 @@ function summarize(entries: Entry[], start: string, end: string, mode: Mode) {
         if (gap > COMEBACK_DAYS) {
           const to0 = inWeek[inWeek.length - 1].value;
           comebacks.push({ card, cert, from: base, to: to0, pct: ((to0 - base) / base) * 100, lastDate: baseDate, gap });
-          continue;
         }
         from = base; to = inWeek[inWeek.length - 1].value;
       }
