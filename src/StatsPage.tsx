@@ -1126,9 +1126,11 @@ export default function StatsPage() {
     ].map((x: Any) => ({ ...x, pop: popOf(x.card, x.r), nodata: true, value: null, change: null, dchange: null, last: null, series: [], pts: [], lead: null, tail: null, domain, paid: personal ? paidUSD(fx, x.card.paid) : null }))
       .sort((a: Any, b: Any) => name(a.card).localeCompare(name(b.card), "ja"));
     // Sorted by cert or pop, the cards without prices follow the same order.
-    if (by === "cert" || by === "pop") { nodata.forEach((x: Any) => { x.popN = popN(x); }); nodata.sort(order); }
+    // Sorted by cert or pop, every card goes in that one order, priced or not.
+    const together = by === "cert" || by === "pop";
+    if (together) nodata.forEach((x: Any) => { x.popN = popN(x); });
     charted.forEach((x: Any) => { x.key = x.card.customKey || x.cert; });
-    return { charted, nodata, pending, hidden: hiddenRows };
+    return { charted, nodata, all: together ? [...charted, ...nodata].sort(order) : [...charted, ...nodata], pending, hidden: hiddenRows };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cards, hist, histP, list, range, sort, dir, lang, mode, today, scope, hiddenSet, fx]);
 
@@ -1140,7 +1142,7 @@ export default function StatsPage() {
     const hay = [c.nameEN, c.nameJP, c.number, c.set, c.year, c.rarity, x.cert, x.grade ? `PSA ${x.grade}` : ""].filter(Boolean).join(" ").toLowerCase();
     return words.every((w) => hay.includes(w));
   };
-  const shown = useMemo(() => [...rows.charted, ...rows.nodata].filter(matches), [rows, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = useMemo(() => rows.all.filter(matches), [rows, q]); // eslint-disable-line react-hooks/exhaustive-deps
   const listed = rows.charted.length + rows.nodata.length;
   const shownPending = rows.pending.filter(matches);
 
@@ -1268,12 +1270,13 @@ export default function StatsPage() {
   const pad = narrow ? 16 : 32;
   // Personal adds a "P/L" column (today's price minus what you paid).
   const showPaid = list === "personal" && rows.charted.some((x: Any) => x.paid !== null && x.paid !== undefined);
-  // PSA 10 / 9 pop columns (desktop list) when any card has pop.
-  const showPop = !narrow && [...rows.charted, ...rows.nodata].some((x: Any) => x.pop);
+  // PSA 10 / 9 pop columns when any card has pop (on phones the list scrolls sideways).
+  const showPop = [...rows.charted, ...rows.nodata].some((x: Any) => x.pop);
   // No picture column when none of the cards shown has a picture.
   const anyImg = shown.some((x: Any) => x.card.image);
-  const showCert = custom && !narrow;
-  const listCols = narrow ? `${anyImg ? "24px " : ""}minmax(0,1fr) auto 64px${showPaid ? " 76px" : ""}` : `${anyImg ? "28px " : ""}minmax(0,1fr) 96px 104px 80px${mode === "sales" ? " 104px" : ""}${showPop ? " 64px 64px" : ""}${showCert ? " 92px" : ""}${showPaid ? " 150px" : ""}`;
+  const showCert = custom;
+  const wideList = narrow && (showPop || showCert);
+  const listCols = narrow ? `${anyImg ? "24px " : ""}${wideList ? "minmax(120px,1fr)" : "minmax(0,1fr)"} auto 64px${showPop ? " 64px 56px" : ""}${showCert ? " 84px" : ""}${showPaid ? " 76px" : ""}` : `${anyImg ? "28px " : ""}minmax(0,1fr) 96px 104px 80px${mode === "sales" ? " 104px" : ""}${showPop ? " 64px 64px" : ""}${showCert ? " 92px" : ""}${showPaid ? " 150px" : ""}`;
   const noMatch = q.trim() && listed > 0 && shown.length === 0 ? (
     <div style={{ gridColumn: "1 / -1", padding: "32px 16px", textAlign: "center", border: "1px dashed var(--line-strong)", ...eyebrow }}>No cards match "{q.trim()}"</div>
   ) : null;
@@ -1520,7 +1523,8 @@ export default function StatsPage() {
               ))}
             </div>
             ) : (
-            <div style={{ marginTop: 12 }}>
+            <div style={{ marginTop: 12, ...(wideList ? { overflowX: "auto", WebkitOverflowScrolling: "touch" } : {}) }}>
+              <div style={wideList ? { minWidth: 470 + (showPaid ? 76 : 0) } : undefined}>
               {shown.length > 0 && (
                 <div style={{ display: "grid", gridTemplateColumns: listCols, gap: narrow ? 10 : 14, alignItems: "center", padding: `0 ${hiddenSet ? 36 : 8}px 8px 8px`, borderBottom: "1px solid var(--line-strong)", ...eyebrow }}>
                   {anyImg && <span />}<span>Card</span>{!narrow && <span />}
@@ -1542,7 +1546,6 @@ export default function StatsPage() {
                       <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
                         <span style={{ fontWeight: 600, fontSize: "var(--web-small)", color: "var(--text-title)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name(x.card)}</span>
                         <span style={{ fontFamily: "var(--font-data)", fontSize: "var(--web-label)", color: "var(--pink-700)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[x.card.number || (custom ? `cert ${x.cert}` : ""), x.card.year || "", list === "personal" || (custom && (x.grade !== 10 || x.card.showGrade)) ? `PSA ${x.grade}` : ""].filter(Boolean).join(" · ")}<Edition e={x.card.edition} /></span>
-                        {narrow && (x.pop || (custom && x.cert)) && <span style={{ ...faint, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[x.pop ? `PSA10 ${popText(x.pop.p10)} / PSA9 ${popText(x.pop.p9)}` : "", custom && x.cert ? `cert ${x.cert}` : ""].filter(Boolean).join(" · ")}</span>}
                       </span>
                       {!narrow && <Sparkline pts={x.pts} lead={x.lead} tail={x.tail} domain={x.domain} dots={sales} height={28} />}
                       <span style={{ fontFamily: "var(--font-data)", fontSize: "var(--web-small)", fontWeight: 600, color: "var(--text-title)", textAlign: "right", whiteSpace: "nowrap" }}>{x.value === null ? "—" : fmtUSD(x.value)}</span>
@@ -1573,6 +1576,7 @@ export default function StatsPage() {
                   <span style={eyebrow}>{custom && !snapBusy ? "Not fetched yet" : "Loading…"}</span>
                 </div>
               ))}
+              </div>
             </div>
             )}
 
