@@ -1498,7 +1498,7 @@ export default function StatsPage() {
                     </span>
                     {sales && <span style={{ ...faint, marginTop: -4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>last sale {x.last ? fmtDate(x.last.date) : "—"}</span>}
                     {custom && x.cert && x.card.number && <span style={{ ...faint, marginTop: -4, whiteSpace: "nowrap" }}>cert {x.cert}</span>}
-                    {x.pop && <span style={{ ...faint, marginTop: -4, whiteSpace: "nowrap" }}>pop 10 · {popText(x.pop.p10)}  ·  9 · {popText(x.pop.p9)}</span>}
+                    {x.pop && <span style={{ ...faint, marginTop: -4, whiteSpace: "nowrap" }}>PSA10 {popText(x.pop.p10)} / PSA9 {popText(x.pop.p9)}</span>}
                     {list === "personal" && x.paid !== null && x.paid !== undefined && x.value !== null && <PaidLine paid={x.paid} value={x.value} />}
                   </button>
                   {hiddenSet && x.cert && (
@@ -1542,7 +1542,7 @@ export default function StatsPage() {
                       <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
                         <span style={{ fontWeight: 600, fontSize: "var(--web-small)", color: "var(--text-title)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name(x.card)}</span>
                         <span style={{ fontFamily: "var(--font-data)", fontSize: "var(--web-label)", color: "var(--pink-700)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[x.card.number || (custom ? `cert ${x.cert}` : ""), x.card.year || "", list === "personal" || (custom && (x.grade !== 10 || x.card.showGrade)) ? `PSA ${x.grade}` : ""].filter(Boolean).join(" · ")}<Edition e={x.card.edition} /></span>
-                        {narrow && (x.pop || (custom && x.cert)) && <span style={{ ...faint, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[x.pop ? `pop ${popText(x.pop.p10)} / ${popText(x.pop.p9)}` : "", custom && x.cert ? `cert ${x.cert}` : ""].filter(Boolean).join(" · ")}</span>}
+                        {narrow && (x.pop || (custom && x.cert)) && <span style={{ ...faint, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[x.pop ? `PSA10 ${popText(x.pop.p10)} / PSA9 ${popText(x.pop.p9)}` : "", custom && x.cert ? `cert ${x.cert}` : ""].filter(Boolean).join(" · ")}</span>}
                       </span>
                       {!narrow && <Sparkline pts={x.pts} lead={x.lead} tail={x.tail} domain={x.domain} dots={sales} height={28} />}
                       <span style={{ fontFamily: "var(--font-data)", fontSize: "var(--web-small)", fontWeight: 600, color: "var(--text-title)", textAlign: "right", whiteSpace: "nowrap" }}>{x.value === null ? "—" : fmtUSD(x.value)}</span>
