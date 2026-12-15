@@ -36,11 +36,12 @@ function savedPw(): string {
   } catch (e) { return ""; }
 }
 const rememberPw = (pw: string) => { try { if (pw) localStorage.setItem(STATS_PW_KEY, JSON.stringify({ pw, at: Date.now() })); else localStorage.removeItem(STATS_PW_KEY); } catch (e) {} };
-const SORTS = ["value", "change", "dchange", "release", "paid"] as const;
-const SORT_LABEL: Record<string, string> = { value: "Value", change: "% Change", dchange: "$ Change", release: "Release", paid: "P/L" };
+// cert and pop sort custom lists only; paid (P/L) is Personal only.
+const SORTS = ["value", "change", "dchange", "release", "paid", "cert", "pop"] as const;
+const SORT_LABEL: Record<string, string> = { value: "Value", change: "% Change", dchange: "$ Change", release: "Release", paid: "P/L", cert: "Cert #", pop: "Pop" };
 type SortDir = "asc" | "desc";
 // Direction a sort starts in when picked: highest value/change first, oldest release first.
-const SORT_START: Record<string, SortDir> = { value: "desc", change: "desc", dchange: "desc", release: "asc", paid: "desc" };
+const SORT_START: Record<string, SortDir> = { value: "desc", change: "desc", dchange: "desc", release: "asc", paid: "desc", cert: "asc", pop: "desc" };
 type SortKey = typeof SORTS[number];
 const MODE_KEY = "mew_stats_mode";
 
@@ -1100,16 +1101,21 @@ export default function StatsPage() {
       dchange: (a, b) => (a.dchange ?? 0) - (b.dchange ?? 0),
       paid: (a, b) => (a.vsPaid ?? 0) - (b.vsPaid ?? 0),
       release: (a, b) => D.releaseTs(a.card) - D.releaseTs(b.card),
+      cert: (a, b) => Number(a.cert) - Number(b.cert) || String(a.cert).localeCompare(String(b.cert)),
+      pop: (a, b) => (a.popN ?? 0) - (b.popN ?? 0),
     };
     const sign = dir === "asc" ? 1 : -1;
     // P/L (today's price minus what you paid) only exists on Personal; elsewhere sort by value.
     charted.forEach((x: Any) => { x.vsPaid = x.paid !== null && x.paid !== undefined ? x.value - x.paid : null; });
-    const by: SortKey = sort === "paid" && list !== "personal" ? "value" : sort;
-    charted.sort((a, b) => {
-      const key = by === "dchange" ? "dchange" : by === "paid" ? "vsPaid" : "change";
-      if ((by === "change" || by === "dchange" || by === "paid") && (a[key] === null) !== (b[key] === null)) return a[key] === null ? 1 : -1;
+    const by: SortKey = (sort === "paid" && list !== "personal") || ((sort === "cert" || sort === "pop") && !custom) ? "value" : sort;
+    const popN = (x: Any) => (x.pop && x.pop.p10 !== null && x.pop.p10 !== undefined ? x.pop.p10 : null);
+    charted.forEach((x: Any) => { x.popN = popN(x); });
+    const order = (a: Any, b: Any) => {
+      const key = by === "dchange" ? "dchange" : by === "paid" ? "vsPaid" : by === "pop" ? "popN" : "change";
+      if ((by === "change" || by === "dchange" || by === "paid" || by === "pop") && (a[key] === null) !== (b[key] === null)) return a[key] === null ? 1 : -1;
       return sign * cmp[by](a, b);
-    });
+    };
+    charted.sort(order);
     hiddenRows.sort((a, b) => name(a.card).localeCompare(name(b.card), "ja"));
     // Cards with nothing to chart (no sales / value history, or no cert) still show, after the
     // charted ones, with "—" for their numbers.
@@ -1119,6 +1125,8 @@ export default function StatsPage() {
       ...noCert.map((c: Any) => ({ card: c, cert: null, key: `nc-${c.id}`, grade: personal ? D.pcGrade(c) : 10, error: "no cert in the sheet" })),
     ].map((x: Any) => ({ ...x, pop: popOf(x.card, x.r), nodata: true, value: null, change: null, dchange: null, last: null, series: [], pts: [], lead: null, tail: null, domain, paid: personal ? paidUSD(fx, x.card.paid) : null }))
       .sort((a: Any, b: Any) => name(a.card).localeCompare(name(b.card), "ja"));
+    // Sorted by cert or pop, the cards without prices follow the same order.
+    if (by === "cert" || by === "pop") { nodata.forEach((x: Any) => { x.popN = popN(x); }); nodata.sort(order); }
     charted.forEach((x: Any) => { x.key = x.card.customKey || x.cert; });
     return { charted, nodata, pending, hidden: hiddenRows };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1264,7 +1272,8 @@ export default function StatsPage() {
   const showPop = !narrow && [...rows.charted, ...rows.nodata].some((x: Any) => x.pop);
   // No picture column when none of the cards shown has a picture.
   const anyImg = shown.some((x: Any) => x.card.image);
-  const listCols = narrow ? `${anyImg ? "24px " : ""}minmax(0,1fr) auto 64px${showPaid ? " 76px" : ""}` : `${anyImg ? "28px " : ""}minmax(0,1fr) 96px 104px 80px${mode === "sales" ? " 104px" : ""}${showPop ? " 64px 64px" : ""}${showPaid ? " 150px" : ""}`;
+  const showCert = custom && !narrow;
+  const listCols = narrow ? `${anyImg ? "24px " : ""}minmax(0,1fr) auto 64px${showPaid ? " 76px" : ""}` : `${anyImg ? "28px " : ""}minmax(0,1fr) 96px 104px 80px${mode === "sales" ? " 104px" : ""}${showPop ? " 64px 64px" : ""}${showCert ? " 92px" : ""}${showPaid ? " 150px" : ""}`;
   const noMatch = q.trim() && listed > 0 && shown.length === 0 ? (
     <div style={{ gridColumn: "1 / -1", padding: "32px 16px", textAlign: "center", border: "1px dashed var(--line-strong)", ...eyebrow }}>No cards match "{q.trim()}"</div>
   ) : null;
@@ -1444,7 +1453,7 @@ export default function StatsPage() {
           <>
             <div style={{ marginTop: narrow ? 24 : 36, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", paddingBottom: 12, borderBottom: "1px solid var(--line-hairline)" }}>
               <span style={{ ...eyebrow, marginRight: 4 }}>Sort</span>
-              {SORTS.filter((k) => k !== "paid" || showPaid).map((k) => (
+              {SORTS.filter((k) => (k !== "paid" || showPaid) && ((k !== "cert" && k !== "pop") || custom)).map((k) => (
                 <button key={k} type="button" onClick={() => pickSort(k)} aria-pressed={sort === k}
                   aria-label={`Sort by ${SORT_LABEL[k]}${sort === k ? (dir === "asc" ? ", ascending" : ", descending") : ""}`} style={pill(sort === k)}>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>{SORT_LABEL[k]}<SortArrow dir={sort === k ? dir : null} /></span>
@@ -1488,6 +1497,7 @@ export default function StatsPage() {
                       <Change pct={x.change} size="var(--web-label)" />
                     </span>
                     {sales && <span style={{ ...faint, marginTop: -4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>last sale {x.last ? fmtDate(x.last.date) : "—"}</span>}
+                    {custom && x.cert && x.card.number && <span style={{ ...faint, marginTop: -4, whiteSpace: "nowrap" }}>cert {x.cert}</span>}
                     {x.pop && <span style={{ ...faint, marginTop: -4, whiteSpace: "nowrap" }}>pop 10 · {popText(x.pop.p10)}  ·  9 · {popText(x.pop.p9)}</span>}
                     {list === "personal" && x.paid !== null && x.paid !== undefined && x.value !== null && <PaidLine paid={x.paid} value={x.value} />}
                   </button>
@@ -1518,6 +1528,7 @@ export default function StatsPage() {
                   <span style={{ textAlign: "right" }}>Change</span>
                   {sales && !narrow && <span style={{ textAlign: "right" }}>Sold</span>}
                   {showPop && <><span style={{ textAlign: "right" }}>Pop 10</span><span style={{ textAlign: "right" }}>Pop 9</span></>}
+                  {showCert && <span style={{ textAlign: "right" }}>Cert</span>}
                   {showPaid && <span style={{ textAlign: "right" }}>P/L</span>}
                 </div>
               )}
@@ -1537,6 +1548,7 @@ export default function StatsPage() {
                       <span style={{ textAlign: "right", whiteSpace: "nowrap" }}><Change pct={x.change} size="var(--web-label)" /></span>
                       {sales && !narrow && <span style={{ ...faint, textAlign: "right", whiteSpace: "nowrap" }}>{x.last ? fmtDate(x.last.date) : "—"}</span>}
                       {showPop && <><span style={{ ...faint, textAlign: "right", whiteSpace: "nowrap", color: "var(--text-body)" }}>{popText(x.pop ? x.pop.p10 : null)}</span><span style={{ ...faint, textAlign: "right", whiteSpace: "nowrap" }}>{popText(x.pop ? x.pop.p9 : null)}</span></>}
+                      {showCert && <span style={{ ...faint, textAlign: "right", whiteSpace: "nowrap" }}>{x.cert || "—"}</span>}
                       {showPaid && (x.paid !== null && x.paid !== undefined && x.value !== null
                         ? <span title={`paid ${fmtUSD(x.paid)}`} style={{ textAlign: "right", whiteSpace: "nowrap", fontFamily: "var(--font-data)", fontSize: "var(--web-label)", fontWeight: 600, color: x.value >= x.paid ? "#22a06b" : "#e5484d" }}>
                             {x.value >= x.paid ? "+" : "−"}{fmtUSD(Math.abs(x.value - x.paid))}{narrow ? "" : ` (${fmtPct(x.paid > 0 ? ((x.value - x.paid) / x.paid) * 100 : null)})`}
