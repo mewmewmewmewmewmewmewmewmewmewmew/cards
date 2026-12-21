@@ -423,6 +423,21 @@ export default function WeeklyView({ cards: liveCards, hist: liveHist, hidden: l
   const latest = sundayOf(addDays(todayISO(), -1)); // a Sunday counts once it's over
   const [end, setEnd] = useState(latest);
   const start = addDays(end, -6);
+  // Cards left off this week's poster (a fluke sale, say): picked in Edit mode, remembered per
+  // week on this device. They're dropped from the week entirely (lists, tiles, index, totals).
+  const SKIP_KEY = "mew_weekly_skip_v1";
+  const readSkips = (): Record<string, string[]> => { try { const v = JSON.parse(localStorage.getItem(SKIP_KEY) || "{}"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; } };
+  const [skips, setSkips] = useState<Record<string, string[]>>(readSkips);
+  const skip = useMemo(() => new Set(skips[end] || []), [skips, end]);
+  const setSkip = (cert: string, off: boolean) => {
+    const all = readSkips();
+    const cur = new Set(all[end] || []);
+    if (off) cur.add(cert); else cur.delete(cert);
+    if (cur.size) all[end] = [...cur]; else delete all[end];
+    try { localStorage.setItem(SKIP_KEY, JSON.stringify(all)); } catch (e) {}
+    setSkips(all);
+  };
+  const [editing, setEditing] = useState(false);
   const animStart = useMemo(() => performance.now(), [end, mode, fmt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -445,7 +460,7 @@ export default function WeeklyView({ cards: liveCards, hist: liveHist, hidden: l
     const byCert = new Map<string, Any>();
     for (const c of cards) {
       const cert = D.certOf(c);
-      if (!cert || hidden.has(cert)) continue;
+      if (!cert || hidden.has(cert) || skip.has(cert)) continue;
       const prev = byCert.get(cert);
       if (!prev) byCert.set(cert, { ...c });
       else if (c.isMew) prev.isMew = true;
@@ -456,7 +471,7 @@ export default function WeeklyView({ cards: liveCards, hist: liveHist, hidden: l
       if (s.length) out.push({ card, cert, s });
     });
     return out;
-  }, [cards, hidden, hist, mode]);
+  }, [cards, hidden, hist, mode, skip]);
   const week = useMemo(() => summarize(entries, start, end, mode), [entries, start, end, mode]);
   const prevWeek = useMemo(() => summarize(entries, addDays(start, -7), addDays(end, -7), mode), [entries, start, end, mode]);
 
@@ -489,7 +504,7 @@ export default function WeeklyView({ cards: liveCards, hist: liveHist, hidden: l
     } catch (e) { return false; }
   }, []);
   const ready = useRef<{ key: string; blob: Blob } | null>(null);
-  const shotKey = `${end}|${mode}|${fmt}|${lang}|${done}|${hidden.size}`;
+  const shotKey = `${end}|${mode}|${fmt}|${lang}|${done}|${hidden.size}|${[...skip].join(",")}`;
   const makeRef = useRef<(() => Promise<Blob>) | null>(null);
 
   // The movers area gets whatever height is left in the poster. Measure it (in unscaled px) and
@@ -630,6 +645,7 @@ export default function WeeklyView({ cards: liveCards, hist: liveHist, hidden: l
         el.style.boxShadow = "none"; el.style.opacity = "1"; el.style.borderRadius = "0";
       });
       const opts = { pixelRatio: 1, width: SHOT_W, height: SHOT_H, backgroundColor: "#060506", fontEmbedCSS };
+      clone.querySelectorAll("[data-noexport]").forEach((el) => el.remove()); // Edit mode's × buttons
       for (let i = 0; i < (isSafari ? 2 : 1); i++) await toCanvas(clone, opts); // fonts ready (they shape the layout)
       const c = await toCanvas(clone, opts);
       const ctx = c.getContext("2d");
@@ -819,7 +835,7 @@ export default function WeeklyView({ cards: liveCards, hist: liveHist, hidden: l
       const octx = out.getContext("2d");
       if (!octx) throw new Error("no canvas");
       const opts = { pixelRatio: 1, width: SHOT_W, height: SHOT_H, style: { transform: "none" }, backgroundColor: "#060506", fontEmbedCSS,
-        filter: (n: HTMLElement) => !((n instanceof HTMLImageElement && (n.dataset.card || n.dataset.logo)) || (n.dataset && n.dataset.overlay)) };
+        filter: (n: HTMLElement) => !((n instanceof HTMLImageElement && (n.dataset.card || n.dataset.logo)) || (n.dataset && (n.dataset.overlay || n.dataset.noexport))) };
       // One frame: the poster as it is now (clock at `t`, or null = finished, exactly as the
       // image export draws it), without the 4px edge.
       let locs: Map<Element, Loc> | null = null;
@@ -919,7 +935,7 @@ export default function WeeklyView({ cards: liveCards, hist: liveHist, hidden: l
       const PR = 2;
       const fontEmbedCSS = (await posterFontCSS(node)) || undefined;
       const opts = { pixelRatio: PR, width: SHOT_W, height: SHOT_H, style: { transform: "none" }, backgroundColor: "#060506", fontEmbedCSS,
-        filter: (n: HTMLElement) => !((n instanceof HTMLImageElement && (n.dataset.card || n.dataset.logo)) || (n.dataset && n.dataset.overlay)) };
+        filter: (n: HTMLElement) => !((n instanceof HTMLImageElement && (n.dataset.card || n.dataset.logo)) || (n.dataset && (n.dataset.overlay || n.dataset.noexport))) };
       for (let i = 0; i < (isSafari ? 2 : 1); i++) await toCanvas(node, opts); // warm-up passes, so fonts are ready
       const canvas = await toCanvas(node, opts);
       const ctx = canvas.getContext("2d");
@@ -1037,8 +1053,13 @@ export default function WeeklyView({ cards: liveCards, hist: liveHist, hidden: l
   const big: React.CSSProperties = { fontFamily: "var(--font-display)", fontWeight: 700, lineHeight: 1 };
 
   // i: position in its list (0 = no divider above); n: the number shown (defaults to i + 1).
+  // Edit mode: a × on each card to leave it off this week's poster (never in an export).
+  const Skip: React.FC<{ cert?: string; corner?: boolean }> = ({ cert, corner }) => (editing && cert ? (
+    <button type="button" data-noexport="1" onClick={() => setSkip(cert, true)} aria-label="Leave this card off this week's poster" title="Hide from this poster"
+      style={{ position: "absolute", ...(corner ? { top: 10, right: 10 } : { top: "50%", right: -6, transform: "translateY(-50%)" }), zIndex: 6, width: 54, height: 54, borderRadius: "50%", border: `2px solid ${C.up}`, background: "rgba(16,8,12,0.92)", color: C.up, fontSize: 30, lineHeight: 1, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}>×</button>
+  ) : null);
   const MoverRow: React.FC<{ m: Any; i: number; n?: number; up: boolean; delay: number; hidden?: boolean; list: string }> = ({ m, i, n, up, delay, hidden, list }) => (
-    <div className="wk-in" data-row="1" data-slot={i === 0 && up ? "1" : undefined} style={{ visibility: hidden ? "hidden" : undefined, animationDelay: `${delay}ms`, display: "grid", gridTemplateColumns: "16px 34px minmax(0,1fr) auto", alignItems: "center", gap: 12, padding: `${padFor(list)}px 0`, borderTop: i ? `1px solid ${C.line}` : "none", ...fadeAt(vt, delay) }}>
+    <div className="wk-in" data-row="1" data-slot={i === 0 && up ? "1" : undefined} style={{ position: "relative", visibility: hidden ? "hidden" : undefined, animationDelay: `${delay}ms`, display: "grid", gridTemplateColumns: "16px 34px minmax(0,1fr) auto", alignItems: "center", gap: 12, padding: `${padFor(list)}px 0`, borderTop: i ? `1px solid ${C.line}` : "none", ...fadeAt(vt, delay) }}>
       <span style={{ ...mono, color: C.faint }}>{n ?? i + 1}</span>
       <Img src={pic(m.card.image)} w={34} />
       <span style={{ minWidth: 0 }}>
@@ -1056,12 +1077,13 @@ export default function WeeklyView({ cards: liveCards, hist: liveHist, hidden: l
         <span style={{ fontFamily: "var(--font-data)", fontWeight: 600, fontSize: 17, color: up ? C.gain : C.down, textShadow: `0 0 12px ${up ? C.gainGlow : C.downGlow}` }}><Num reserve v={m.pct} fmt={fmtPct} delay={delay} /></span>
         <span style={{ marginTop: 3, fontFamily: "var(--font-data)", fontSize: 12, color: C.text }}><Num reserve v={m.to - m.from} fmt={(n) => `${m.to >= m.from ? "+" : "−"}${usd0.format(Math.abs(n))}`} delay={delay} /></span>
       </span>
+      <Skip cert={m.cert} />
     </div>
   );
   // A card back on the market after more than ~6 months: shown apart from the climbers/fallers.
   const ComebackRow: React.FC<{ m: Any; i: number; delay: number }> = ({ m, i, delay }) => {
     return (
-      <div className="wk-in" data-row="1" style={{ animationDelay: `${delay}ms`, display: "grid", gridTemplateColumns: "16px 34px minmax(0,1fr) auto", alignItems: "center", gap: 12, padding: `${padFor("climbers")}px 0`, borderTop: i ? `1px solid ${C.line}` : "none", ...fadeAt(vt, delay) }}>
+      <div className="wk-in" data-row="1" style={{ position: "relative", animationDelay: `${delay}ms`, display: "grid", gridTemplateColumns: "16px 34px minmax(0,1fr) auto", alignItems: "center", gap: 12, padding: `${padFor("climbers")}px 0`, borderTop: i ? `1px solid ${C.line}` : "none", ...fadeAt(vt, delay) }}>
         <span style={{ ...mono, color: C.faint }}>{i + 1}</span>
         <Img src={pic(m.card.image)} w={34} />
         <span style={{ minWidth: 0 }}>
@@ -1081,11 +1103,12 @@ export default function WeeklyView({ cards: liveCards, hist: liveHist, hidden: l
           <span style={{ fontFamily: "var(--font-data)", fontWeight: 600, fontSize: 17, color: C.comeback }}><Num reserve v={m.pct} fmt={fmtPct} delay={delay} /></span>
           <span style={{ marginTop: 3, fontFamily: "var(--font-data)", fontSize: 12, color: C.text, whiteSpace: "nowrap" }}>after {gapLabel(m.gap)}</span>
         </span>
+        <Skip cert={m.cert} />
       </div>
     );
   };
-  const Highlight: React.FC<{ label: string; img?: string; title: React.ReactNode; sub: string; line: string; delay: number }> = ({ label, img, title, sub, line, delay }) => (
-    <Tile label={label} delay={delay}>
+  const Highlight: React.FC<{ label: string; img?: string; title: React.ReactNode; sub: string; line: string; delay: number; cert?: string }> = ({ label, img, title, sub, line, delay, cert }) => (
+    <Tile label={label} delay={delay} style={{ position: "relative" }}>
       <div style={{ display: "flex", gap: 16, alignItems: "center", marginTop: 12 }}>
         <Img src={pic(img)} w={58} glow="rgba(196,155,255,0.35)" />
         <div style={{ minWidth: 0 }}>
@@ -1094,6 +1117,7 @@ export default function WeeklyView({ cards: liveCards, hist: liveHist, hidden: l
           <div style={{ marginTop: 3, fontFamily: "var(--font-data)", fontSize: 12, color: C.faint }}>{line}</div>
         </div>
       </div>
+      <Skip cert={cert} corner />
     </Tile>
   );
 
@@ -1164,6 +1188,7 @@ export default function WeeklyView({ cards: liveCards, hist: liveHist, hidden: l
           <div style={{ marginTop: 6, fontFamily: "var(--font-data)", fontSize: 16, color: C.muted }}>{fmtUSD(hero.from)} → <span style={{ color: C.text, fontWeight: 600 }}>{fmtUSD(hero.to)}</span></div>
         </div>
       </div>
+      <Skip cert={hero.cert} corner />
     </Tile>
   ) : (
     <Tile label="Top climber" tag="hero" delay={260} style={{ position: "relative", overflow: "hidden", display: "flex", flexDirection: "column", background: heroBg }}>
@@ -1181,6 +1206,7 @@ export default function WeeklyView({ cards: liveCards, hist: liveHist, hidden: l
           </div>
         </div>
       </div>
+      <Skip cert={hero.cert} corner />
     </Tile>
   ));
   const climbersTile = (
@@ -1228,9 +1254,9 @@ export default function WeeklyView({ cards: liveCards, hist: liveHist, hidden: l
   const nHigh = (sales && week.biggest ? 1 : 0) + (sales && week.busiest ? 1 : 0) + (week.bigGain ? 1 : 0);
   const highlights = nHigh > 0 && (
     <div style={{ position: "relative", display: "grid", gap: 16, gridTemplateColumns: `repeat(${nHigh}, minmax(0, 1fr))` }}>
-      {sales && week.biggest && <Highlight label="Biggest sale" delay={500} img={week.biggest.card.image} title={<Num v={week.biggest.value} fmt={fmtUSD} delay={500} />} sub={name(week.biggest.card)} line={[fmtDay(week.biggest.date), week.biggest.house].filter(Boolean).join(" · ")} />}
-      {week.bigGain && <Highlight label="Biggest gain" delay={560} img={week.bigGain.card.image} title={<Num v={week.bigGain.to - week.bigGain.from} fmt={(n) => `+${usd0.format(n)}`} delay={560} />} sub={name(week.bigGain.card)} line={`${fmtUSD(week.bigGain.from)} → ${fmtUSD(week.bigGain.to)}`} />}
-      {sales && week.busiest && <Highlight label="Most sold" delay={620} img={week.busiest.card.image} title={<Num v={week.busiest.n} fmt={(n) => `${Math.round(n)} sales`} delay={620} />} sub={name(week.busiest.card)} line={`avg ${fmtUSD(week.busiest.sum / week.busiest.n)}`} />}
+      {sales && week.biggest && <Highlight label="Biggest sale" cert={week.biggest.cert} delay={500} img={week.biggest.card.image} title={<Num v={week.biggest.value} fmt={fmtUSD} delay={500} />} sub={name(week.biggest.card)} line={[fmtDay(week.biggest.date), week.biggest.house].filter(Boolean).join(" · ")} />}
+      {week.bigGain && <Highlight label="Biggest gain" cert={week.bigGain.cert} delay={560} img={week.bigGain.card.image} title={<Num v={week.bigGain.to - week.bigGain.from} fmt={(n) => `+${usd0.format(n)}`} delay={560} />} sub={name(week.bigGain.card)} line={`${fmtUSD(week.bigGain.from)} → ${fmtUSD(week.bigGain.to)}`} />}
+      {sales && week.busiest && <Highlight label="Most sold" cert={week.busiest.cert} delay={620} img={week.busiest.card.image} title={<Num v={week.busiest.n} fmt={(n) => `${Math.round(n)} sales`} delay={620} />} sub={name(week.busiest.card)} line={`avg ${fmtUSD(week.busiest.sum / week.busiest.n)}`} />}
     </div>
   );
 
@@ -1256,6 +1282,7 @@ export default function WeeklyView({ cards: liveCards, hist: liveHist, hidden: l
       {/* controls (outside the poster, so images of it stay clean) */}
       <div style={{ width: Math.max(SHOT_W * scale, Math.min(vw[0] - 24, 560)), display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
         <button type="button" onClick={onBack} style={{ ...mono, color: C.muted, background: "none", border: "none", padding: 0, cursor: "pointer" }}>← Stats</button>
+        <button type="button" onClick={() => setEditing(!editing)} aria-pressed={editing} title={editing ? "Done hiding cards" : "Hide cards from this week's poster (a fluke sale, say)"} style={pill(editing)}>{editing ? "Done" : "Edit"}</button>
         {stale && <button type="button" onClick={() => setFrozen(live.current)} title="Newer sales or values came in since this poster was drawn" style={{ ...pill(true) }}>New data · Update</button>}
         <span style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: "auto" }}>
           <button type="button" className="wk-nav" onClick={() => setEnd(addDays(end, -7))} aria-label="Previous week">‹</button>
@@ -1285,6 +1312,22 @@ export default function WeeklyView({ cards: liveCards, hist: liveHist, hidden: l
           </button>
         </span>
       </div>
+
+      {(editing || skip.size > 0) && (
+        <div style={{ width: Math.max(SHOT_W * scale, Math.min(vw[0] - 24, 560)), marginTop: -4, marginBottom: 10, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, fontSize: 13, color: C.muted }}>
+          {editing && !skip.size && <span>Tap × on a card to leave it off this week's poster.</span>}
+          {skip.size > 0 && <span>Hidden this week:</span>}
+          {[...skip].map((cert) => {
+            const c = cards.find((x: Any) => D.certOf(x) === cert);
+            return (
+              <button key={cert} type="button" onClick={() => setSkip(cert, false)} title="Put this card back" aria-label={`Put ${c ? name(c) : cert} back on the poster`}
+                style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "3px 6px 3px 10px", borderRadius: 999, border: `1px solid ${C.line}`, background: "none", color: C.text, fontSize: 12, cursor: "pointer" }}>
+                {c ? name(c) : cert}{c && c.number ? <span style={{ color: C.faint }}>{c.number}</span> : null}<span aria-hidden="true" style={{ color: C.up, fontSize: 15, lineHeight: 1 }}>×</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {note && <div role="status" style={{ width: SHOT_W * scale, marginTop: -4, marginBottom: 10, fontSize: 13, color: GREEN }}>{note}</div>}
 
